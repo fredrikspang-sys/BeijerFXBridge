@@ -51,6 +51,33 @@ port, `verbose = true` logs every packet. Inline comments are not supported.
 UDP ignores packets that are not from the panel IP. TCP uses NoDelay and
 reconnects every 2 s if the link drops.
 
+## Network checks
+
+The bridge logs two network checks. Neither one stops the bridge.
+
+At start, and when **Probe** or **Find** sets the panel IP, it checks whether
+that host is on a directly connected subnet (Windows `GetBestRoute`, or the
+local IPv4 addresses and prefix lengths when the route cannot be read). If the
+route uses a gateway the log names the host, the gateway and the local
+interface, for example when the PC is `10.0.2.202/24` and the panel IP is
+`10.0.0.10`:
+
+    WARNING: 10.0.0.10 is not on any local subnet; traffic goes via gateway 10.0.2.1 (interface Ethernet, 10.0.2.202) - check the panel IP.
+
+Ping can still answer from somewhere past the gateway, so a successful ping is
+not proof the panel is on this LAN. An on-link host is logged without a warning.
+
+Shortly after the first packet to a host on a physical Ethernet or Wi-Fi
+subnet, the bridge looks up that host's MAC (`SendARP`, then the ARP table).
+VPN and virtual adapters are not checked that way, because ARP would not see
+the panel there. A Beijer OUI is logged as
+`Beijer panel found at <ip> (<mac>)`. The OUIs are `00:50:6C` (Beijer
+Electronics Products AB, the E-series) and `00:12:77` (Beijer Electronics
+Corp.). If nothing answers ARP, it warns that no host is at that IP. When the
+host is off-subnet or does not answer ARP, Beijer addresses already in the ARP
+table are listed as suggested panel IPs. A MAC that answers but is not a
+Beijer OUI is logged as a warning too.
+
 ## Run
 
 - GUI: `BeijerFXBridgeNet.exe` (Save settings / Start bridge / Stop / Clear log / Quit)
@@ -75,6 +102,7 @@ The **Probe panel** button opens a read-only network scan to find the panel:
 - Results show ping time, TCP and UDP result for the port, HTTP title/Server on port 80, MAC from the
   ARP table and *Likely panel* (Beijer Electronics MAC OUI). MAC detection only works on the local L2 network.
 - Double-click a row or press **Use** to set Panel IP (and the protocol that answered).
+  Use and Find also run the route check above, so an off-subnet address is flagged in the log immediately.
 
 The probe only sends ARP requests (local segment), ping, TCP connects, one empty UDP datagram and an HTTP GET; no PLC data, no COM ports.
 
@@ -82,11 +110,19 @@ The probe only sends ARP requests (local segment), ping, TCP connects, one empty
 
 Targets .NET Framework 4.8, which is built into Windows 10/11, so the exe runs
 with nothing installed. The reference-assemblies package lets it build on Linux.
+The release exe is built this way (the installer script does the same
+`dotnet build -c Release` from the repo root). No Windows toolchain is required
+to compile.
 
     dotnet build -c Release
 
 Output: `bin/Release/net48/BeijerFXBridgeNet.exe` (ship it with `config.ini`;
 the `.exe.config` file is optional).
+
+The subnet and MAC-vendor checks have a small test program. It uses the same
+.NET SDK and does not need Windows:
+
+    dotnet run --project tests/BeijerFXBridge.Tests.csproj -c Release
 
 ## Installer
 
@@ -103,7 +139,7 @@ Build on Linux (Wine with the null display driver works headless):
     export WINEPREFIX=~/.wine-inno
     wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d null /f
     wine innosetup-6.7.3.exe /VERYSILENT /SUPPRESSMSGBOXES /SP- '/DIR=C:\InnoSetup6'
-    installer/build.sh     # -> installer/Output/BeijerFXBridge-1.1.0-setup.exe
+    installer/build.sh     # -> installer/Output/BeijerFXBridge-1.2.5-setup.exe
 
 ## License
 

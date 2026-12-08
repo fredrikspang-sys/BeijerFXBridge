@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -78,6 +79,7 @@ sealed class MainForm : Form
             if (host.SelectedItem is not ProbeForm.Candidate c) return;
             if (c.Protocol != null) proto.SelectedItem = c.Protocol;
             BeginInvoke(new Action(() => { host.Text = c.Ip; host.Select(host.Text.Length, 0); }));
+            NotePanelHost(c.Ip);
         };
         quit.Click += (_, _) => Close();
         FormClosing += (_, _) => { bridge?.Dispose(); bridge = null; };
@@ -143,6 +145,7 @@ sealed class MainForm : Form
             host.Text = ip;
             if (protocol != null) proto.SelectedItem = protocol;
             AppendLog($"Probe: panel IP set to {ip}" + (protocol != null ? $" ({protocol})" : "") + " - press Save settings or Start bridge to keep it");
+            NotePanelHost(ip);
         });
         f.ShowDialog(this);
     }
@@ -170,6 +173,7 @@ sealed class MainForm : Form
                 host.Text = hits[0].Ip;
                 if (hits[0].Protocol != null) proto.SelectedItem = hits[0].Protocol;
                 status.Text = $"Find: panel {hits[0]}  ({dbg})";
+                NotePanelHost(hits[0].Ip);
             }
             else
             {
@@ -183,6 +187,16 @@ sealed class MainForm : Form
         catch (OperationCanceledException) { status.Text = before; AppendLog("Find cancelled"); }
         catch (Exception e) { status.Text = "Find failed: " + e.Message; }
         finally { findCts.Dispose(); findCts = null; btnFind.Text = "Find"; UseWaitCursor = false; }
+    }
+
+    // Same route check as bridge start, so a Probe/Find choice is flagged before Start.
+    void NotePanelHost(string ip)
+    {
+        try
+        {
+            if (IPAddress.TryParse(ip, out var addr)) NetSanity.ReportRoute(addr, AppendLog);
+        }
+        catch (Exception e) { AppendLog("Network check skipped: " + e.Message); }
     }
 
     void StartBridge()

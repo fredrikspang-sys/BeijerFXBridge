@@ -7,13 +7,14 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AssemblyName>BeijerFXBridgeNet</AssemblyName>
-    <Version>1.2.4</Version>
+    <Version>1.2.5</Version>
     <RootNamespace>BeijerFXBridge</RootNamespace>
     <DebugType>none</DebugType>
     <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Remove="tests/**" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 
