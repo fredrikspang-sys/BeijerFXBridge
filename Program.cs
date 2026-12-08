@@ -145,9 +145,11 @@ sealed class Bridge : IDisposable
             $"DTR={(ser.DtrEnable ? "on" : "off")} RTS={(ser.RtsEnable ? "on" : "off")}, handshake {ser.Handshake}; " +
             $"peer signals CTS={(ser.CtsHolding ? "on" : "off")} DSR={(ser.DsrHolding ? "on" : "off")} DCD={(ser.CDHolding ? "on" : "off")}");
         if (!tcpMode) log($"UDP local {((IPEndPoint)udp.Client.LocalEndPoint)} -> {peer}");
+        try { peerOnLink = NetSanity.ReportRoute(peer.Address, log); }
+        catch (Exception e) { peerOnLink = false; log("Network check skipped: " + e.Message); }
         log("Bridge started; waiting for data from the PLC software");
         new Thread(Stats) { IsBackground = true, Name = "stats" }.Start();
-        if (tcpMode) log($"TCP connected to {peer}");
+        if (tcpMode) { log($"TCP connected to {peer}"); ScheduleArp(); } // SYN already went out
         new Thread(ComToNet) { IsBackground = true, Name = "com2net" }.Start();
         new Thread(NetToCom) { IsBackground = true, Name = "net2com" }.Start();
     }
@@ -163,6 +165,19 @@ sealed class Bridge : IDisposable
     }
 
     long comIn, netIn; // bytes COM->net and net->COM
+    bool peerOnLink;
+    int arpStarted;
+
+    // First packet to an on-link host is what fills the ARP cache. One lookup, off the COM thread.
+    void ScheduleArp()
+    {
+        if (!peerOnLink || Interlocked.Exchange(ref arpStarted, 1) != 0) return;
+        new Thread(() =>
+        {
+            try { NetSanity.ReportArp(peer.Address, log); }
+            catch (Exception e) { log("ARP check skipped: " + e.Message); }
+        }) { IsBackground = true, Name = "arp-check" }.Start();
+    }
 
     void Stats()
     {
@@ -231,13 +246,15 @@ sealed class Bridge : IDisposable
             if (!tcpMode)
             {
                 try { udp.Send(buf, n, peer); V($"COM->UDP {n} B to {peer}"); }
-                catch (Exception e) { if (!IsStopped) log($"Net send error: {e.Message}"); }
+                catch (Exception e) { if (!IsStopped) log($"Net send error: {e.Message}"); continue; }
+                ScheduleArp();
                 continue;
             }
             var t = tcp;
             if (t == null) continue; // reconnecting; data is dropped
             try { t.GetStream().Write(buf, 0, n); V($"COM->TCP {n} B to {peer}"); }
-            catch (Exception e) { if (IsStopped) return; log($"TCP send error: {e.Message}; reconnecting"); Reconnect(t); }
+            catch (Exception e) { if (IsStopped) return; log($"TCP send error: {e.Message}; reconnecting"); Reconnect(t); continue; }
+            ScheduleArp();
         }
     }
 
